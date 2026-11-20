@@ -122,6 +122,11 @@ Use the controller's actual import path and identifier provided by the gem.
 Make sure the stylesheet is included in your application's asset pipeline.
 
 **Note:** Importmap paths, JavaScript assets, and locale files are provided by the gem's Engine. You do not need to configure them manually.
+Add  stylesheet_link_tag for recurrence_ui mannualy in your application layout:
+
+```html
+<%= stylesheet_link_tag "recurrence_ui/application", "data-turbo-track": "reload" %>
+```
 
 ## Configuration
 

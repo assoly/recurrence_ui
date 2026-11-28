@@ -161,7 +161,56 @@ The following settings are available:
 
 Component-level options can override the global configuration where supported.
 
-## Model Integration
+## Model & Database Setup
+
+You can generate a template model (such as Event) and include the recurrence concern (HasRecurrence), then create a migration with all fields supported by the gem. Field names are configurable in your model/concern, so adjust column names if your schema uses different conventions (for example, starts_at / ends_at / duration_seconds).
+
+### Migration Examples (All Gem Fields)
+#### PostgreSQL
+```ruby
+class CreateEvents < ActiveRecord::Migration[8.0]
+  def change
+    create_table :events do |t|
+      t.string :title
+
+      # Recurrence rules, schedule timing, and time zone
+      t.jsonb :recurrence_raw_rules, default: {}, null: false
+      t.datetime :start_at
+      t.integer :duration # in seconds
+      t.datetime :end_at
+      t.string :time_zone # omit default: "UTC" so Time.zone fallbacks work on new records
+
+      t.timestamps
+    end
+
+    add_index :events, :start_at
+    add_index :events, :recurrence_raw_rules, using: :gin
+  end
+end
+```
+#### SQLite
+```ruby
+class CreateEvents < ActiveRecord::Migration[8.0]
+  def change
+    create_table :events do |t|
+      t.string :title
+
+      # Store schedule rules as :json (or :text) in SQLite
+      t.json :recurrence_raw_rules, default: {}, null: false
+      t.datetime :start_at
+      t.integer :duration # in seconds
+      t.datetime :end_at
+      t.string :time_zone # omit default: "UTC" so Time.zone fallbacks work on new records
+
+      t.timestamps
+    end
+
+    add_index :events, :start_at
+  end
+end
+```
+
+### Model Integration
 
 Include `RecurrenceUi::HasRecurrence` in your model and configure the mapping between the gem's attributes and your database columns.
 
@@ -173,7 +222,7 @@ For example:
 class Event < ApplicationRecord
   include RecurrenceUi::HasRecurrence
 
-  has_recurrence rules:      :recurring_rules,
+  has_recurrence rules:      :recurrence_raw_rules,
                  start_time: :start_at,
                  end_time:   :end_at,
                  time_zone:  :time_zone,
@@ -200,7 +249,7 @@ gem_attribute: :database_column
 
 If an optional attribute is not configured, the gem can use its applicable default value where supported.
 
-### Strong Parameters
+### Strong Parameters in Event Controller
 
 Add the recurrence parameters to your controller's permitted parameters:
 
@@ -325,6 +374,51 @@ The test suite is currently under active development. Contributions are very wel
 - [ ] **Formatter Service:** Validate human-readable summaries, smart date/time deduplication, and month declensions.
 - [ ] **Internationalization (I18n):** Automated checks to ensure all locales share a consistent translation key structure.
 - [ ] **ViewComponents:** Test proper rendering and Stimulus data-attribute bindings.
+## FAQ
+### 1. How can I display start time, end time, and upcoming occurrences in the user's time zone instead of the event's time zone?
+
+Set Time.zone to the current user's time zone (for example, via a controller around_action using Time.use_zone(current_user.time_zone)), and pass :application (or the user's explicit time zone) as zone_type when formatting in RecurrenceFormatterService:
+
+```Ruby
+Time.use_zone(current_user.time_zone) do
+  formatter = RecurrenceUi::RecurrenceFormatterService.new(event, locale: I18n.locale)
+
+  formatter.formatted_start_time(:application, show_zone: true)
+  formatter.formatted_end_time(:application, show_zone: true)
+  formatter.formatted_upcoming_occurrences(5, :application, show_end_time: true, show_zone: true)
+end
+```
+If you pass a specific zone object or string (such as current_user.time_zone) instead of :application, resolve_zone_type will also resolve it directly.
+
+### 2. What happens if I hide the time zone field in the UI, but keep the column in the database and the field mapping in the model?
+
+  **UI behavior:** Setting show_time_zone: false (or show_time_zone display flag to false) hides the time zone selector in RecurrencePickerComponent while keeping field-existence checks intact.
+
+  **Model & fallback behavior:** Because the column and model field mapping still exist, methods that resolve the event's time zone can still inspect the attribute if present, and otherwise fall back cleanly to Time.zone / application defaults without raising missing-method or missing-column errors.
+
+  **Saving records:** If the form does not submit a time_zone parameter, the attribute won't be overwritten by the form; if the column has no UTC default, new records will simply leave the column nil unless set elsewhere.
+
+### 3. What can the gem display?
+
+Depending on your configuration and display flags, the gem can render and format:
+
+  **Form controls (RecurrencePickerComponent):**
+
+    * Start date/time (_start_at)
+
+    * Time zone selector (_time_zone)
+
+    * Duration (_duration) and/or end date/time (_end_at), including switching between duration and end-time modes when both are enabled
+
+    * Visual recurrence rule editor (single or multiple rules), raw JSON code editor, exception dates (exdates / exceptions), and additional dates (rdates / "also on" dates)
+
+  ** Human-readable summaries and formatted schedules (RecurrenceFormatterService):**
+
+    * Localized recurrence rule summaries (daily, weekly, monthly by weekday or day of month, yearly, one-time, count/until limits, exceptions, and extra dates)
+
+    * Formatted start time, smart end time (showing only time when on the same day as start, or full date + time when on a different day), and formatted duration
+
+    * Upcoming occurrences list (with optional end times and formatted time zone labels)
 
 ## License
 

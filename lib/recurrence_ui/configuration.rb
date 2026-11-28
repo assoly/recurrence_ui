@@ -85,16 +85,12 @@ module RecurrenceUi
     end
 
     def resolved_time_zone(requested = nil)
-      # Priority: requested -> Time.zone -> @time_zone
+      # Приоритет: переданное значение -> Time.zone -> @time_zone
       candidate = requested.presence ||
                   (defined?(Time) && Time.respond_to?(:zone) && Time.zone&.name.presence) ||
                   @time_zone.presence
-        # Check if the time zone exists in Rails
-        if candidate.present? && defined?(ActiveSupport::TimeZone) && ActiveSupport::TimeZone[candidate].present?
-            candidate
-        else
-            DEFAULT_TIME_ZONE
-        end
+
+      normalize_time_zone(candidate) || DEFAULT_TIME_ZONE
     end
 
     def resolved_week_start(requested = nil)
@@ -180,6 +176,29 @@ module RecurrenceUi
       when '0', 'sunday', 'sun' then 0
       else val.to_i
       end
+    end
+    def normalize_time_zone(value)
+      return nil if value.blank?
+      return value.name if defined?(ActiveSupport::TimeZone) && value.is_a?(ActiveSupport::TimeZone)
+
+      str = value.to_s
+      return nil unless defined?(ActiveSupport::TimeZone)
+
+      # 1. Прямой поиск по имени/смещению в ActiveSupport::TimeZone
+      direct = ActiveSupport::TimeZone[str]
+      return direct.name if direct.present?
+
+      # 2. Поиск по IANA-имени (например, "Asia/Tokyo"), если передали его
+      matches = ActiveSupport::TimeZone.all.select do |tz|
+        tz.tzinfo.name == str || (tz.tzinfo.respond_to?(:identifier) && tz.tzinfo.identifier == str)
+      end
+
+      if matches.any?
+        preferred = matches.find { |tz| tz.name == "Tokyo" } || matches.first
+        return preferred.name
+      end
+
+      nil
     end
   end
 end

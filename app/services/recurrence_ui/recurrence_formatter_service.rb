@@ -178,8 +178,9 @@ module RecurrenceUi
         end_str   = occ.end_time ? I18n.l(occ.end_time, format: format, locale: @locale) : nil
 
         if show_zone
-          start_str += " (#{occ.start_time.strftime('%Z')})"
-          end_str   += " (#{occ.end_time.strftime('%Z')})" if end_str
+          zone_str = format_time_zone(occ.start_time)
+          start_str += " #{zone_str}"
+          end_str   += " #{format_time_zone(occ.end_time)}" if end_str
         end
 
         { start_time: start_str, end_time: end_str }
@@ -219,29 +220,40 @@ module RecurrenceUi
     end
 
     private
+    def parse_sortable_date(date_or_string)
+      return nil if date_or_string.blank?
 
-    # Вспомогательный метод для вывода полной даты  + времени
-    def format_full_datetime(time, show_zone: false)
-      # 1. Берем дату через ваш кастомный метод (с правильными падежами месяцев)
-      date_str = self.class.format_date(time, @locale)
-      
-      # 2. Берем единый формат времени из локали
-      time_format = I18n.t("recurrence_ui.time.formats.time_only", locale: @locale, default: "%H:%M")
-      time_str = time.strftime(time_format)
-      
-      # 3. Соединяем через разделитель из локали
-      separator = I18n.t("recurrence_ui.time.formats.separator", locale: @locale, default: ", ")
-      
-      result = "#{date_str}#{separator}#{time_str}"
-      show_zone ? "#{result} (#{time.strftime('%Z')})" : result
+      case date_or_string
+      when Date
+        date_or_string
+      when Time, DateTime, ActiveSupport::TimeWithZone
+        date_or_string.to_date
+      else
+        Date.parse(date_or_string.to_s)
+      end
+    rescue ArgumentError
+      nil
     end
 
-    # Вспомогательный метод для вывода только времени (если дата та же)
+    def format_time_zone(time_or_zone, iana: false)
+      RecurrenceUi::TimeZoneFormatterService.call(time_or_zone, locale: @locale, iana: iana)
+    end
+
+    def format_full_datetime(time, show_zone: false)
+      date_str = self.class.format_date(time, @locale)
+      time_format = I18n.t("recurrence_ui.time.formats.time_only", locale: @locale, default: "%H:%M")
+      time_str = time.strftime(time_format)
+      separator = I18n.t("recurrence_ui.time.formats.separator", locale: @locale, default: ", ")
+
+      result = "#{date_str}#{separator}#{time_str}"
+      show_zone ? "#{result} #{format_time_zone(time)}" : result
+    end
+
     def format_time_only(time, show_zone: false)
       time_format = I18n.t("recurrence_ui.time.formats.time_only", locale: @locale, default: "%H:%M")
       result = time.strftime(time_format)
-      
-      show_zone ? "#{result} (#{time.strftime('%Z')})" : result
+
+      show_zone ? "#{result} #{format_time_zone(time)}" : result
     end
 
 
@@ -260,7 +272,7 @@ module RecurrenceUi
       return "—" unless time
 
       formatted = I18n.l(time, format: format, locale: @locale)
-      show_zone ? "#{formatted} (#{time.strftime('%Z')})" : formatted
+      show_zone ? "#{formatted} #{format_time_zone(time)}" : formatted
     end
 
     # Formats a list of dates from the schedule for a given key, returning an HTML span with the label and formatted dates.
@@ -274,8 +286,9 @@ module RecurrenceUi
       dates = @schedule[schedule_key]
       return "" if dates.blank?
 
+      sorted_dates = dates.filter_map { |d| parse_sortable_date(d) }.sort
       label = I18n.t(i18n_key, locale: @locale, default: default_label)
-      formatted_dates = dates.map { |d| self.class.format_date(d, @locale) }
+      formatted_dates = sorted_dates.map { |d| self.class.format_date(d, @locale) }
 
       tag.span("#{label}: #{formatted_dates.join(', ')}", class: "rui-meta-info #{css_class}")
     end

@@ -1,4 +1,6 @@
 <%# app/views/recurrence_ui/_duration.html.erb %>
+<% if rec_ui.show_duration? %>
+
 <div class="rui-duration-container" data-<%= identifier %>-target="durationContainer">
   <%# Days %>
   <div class="rui-duration-field-group rui-duration-days-group">
@@ -35,3 +37,4 @@
     <span class="rui-duration-unit rui-select-none"><%= t('recurrence_ui.duration.form_minutes') %></span>
   </div>
 </div>
+<% end %>

@@ -1,11 +1,12 @@
-<%# Time zone %>
-<div class="rui-field-group rui-timezone-container">
-  <%= form.label :time_zone, t('recurrence_ui.labels.time_zone'), class: "rui-label" %>
-  <div class="rui-timezone-at-row">
-  <%= form.time_zone_select :time_zone, 
-        ActiveSupport::TimeZone.all, 
-        { default: rec_ui.record.public_send(rec_ui.time_zone_field).presence || Time.zone.name }, 
-        { class: "rui-input rui-select rui-timezone-select" } 
-  %>
+<%# app/views/recurrence_ui/_time_zone.html.erb %>
+<% if rec_ui.show_time_zone? %>
+  <div class="rui-field-group rui-timezone-container">
+    <%= form.label rec_ui.time_zone_field, t('recurrence_ui.labels.time_zone'), class: "rui-label" %>
+    <div class="rui-timezone-at-row">
+      <%= form.time_zone_select rec_ui.time_zone_field,
+            ActiveSupport::TimeZone.all,
+            { default: rec_ui.selected_time_zone_name },
+            { class: "rui-input rui-select rui-timezone-select" } %>
+    </div>
   </div>
-</div>
+<% end %>

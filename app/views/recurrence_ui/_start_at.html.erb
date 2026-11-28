@@ -1,4 +1,6 @@
 <%# app/views/recurrence_ui/_start_at.html.erb %>
+<% if rec_ui.show_start_date_time? %>
+
 <% default_start_time = rec_ui.start_time || RecurrenceUi.config.resolved_start_time %>
 <div class="rui-field-group">
   <%= form.label :start_at, t('recurrence_ui.labels.start_at'), class: "rui-label" %>
@@ -16,3 +18,4 @@
     %>
   </div>  
 </div>
+<% end %>

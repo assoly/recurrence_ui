@@ -83,21 +83,31 @@ module RecurrenceUi
         public_send(self.class.recurrence_rules_field)
       end
     
-          # Определяет часовой пояс события.
+         # Определяет часовой пояс события.
       def event_time_zone
-        tz_name = nil
-
-        # Если поле таймзоны настроено через has_recurrence и существует у модели
         attr = self.class.recurrence_time_zone_field
-        if attr.present?
-          tz_name = public_send(attr) if respond_to?(attr)
+        attr_tz_name = if attr.present? && respond_to?(attr)
+          public_send(attr).presence
         end
 
-        # Фоллбэки: значение из поля -> таймзона приложения -> глобальный конфиг Rails
-        zone_name = tz_name.presence || Time.zone&.name
-        ActiveSupport::TimeZone[zone_name] || Time.zone || ActiveSupport::TimeZone[Rails.application.config.time_zone]
-      end
+        zone_name = if respond_to?(:new_record?) && new_record?
+          # Для новой записи: сначала текущая зона приложения (Time.zone),
+          # затем значение из поля (если оно задано/переопределено), затем конфиг Rails
+          Time.zone&.name.presence || attr_tz_name || Rails.application.config.time_zone
+        else
+          # Для существующей записи: сначала значение из поля записи,
+          # затем Time.zone, затем конфиг Rails
+          attr_tz_name || Time.zone&.name.presence || Rails.application.config.time_zone
+        end
 
+        ActiveSupport::TimeZone[zone_name] ||
+          Time.zone ||
+          ActiveSupport::TimeZone[Rails.application.config.time_zone]
+      end
+      def event_iana_time_zone
+        tz = event_time_zone
+        tz&.tzinfo&.name
+      end
     
       def recurrence_start_time
         attr = self.class.recurrence_start_time_field

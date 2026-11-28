@@ -78,6 +78,7 @@ ja:
       formats:
         time_only: "%H時%M分"
         separator: " "
+        zone: "%{name} (%{offset})"
     in_month_names_yearly:
     -
     - 1月

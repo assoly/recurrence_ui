@@ -443,6 +443,8 @@ export default class extends Controller {
       .replace(/LABEL/g, this._formatDate(dateValue))
 
     containerTarget.insertAdjacentHTML('beforeend', html)
+    const attrName = containerTarget === this.exdatesContainerTarget ? 'exdateValue' : 'rdateValue'
+    this._sortDatesContainer(containerTarget, attrName)
     inputTarget.value = ''
     this.updateHiddenHash()
   }
@@ -467,8 +469,8 @@ export default class extends Controller {
   _fillDatesSection(container, template, datesArray) {
     if (!container || !template || !datesArray) return
     container.innerHTML = ""
-    
-    datesArray.forEach(dateValue => {
+    const sortedDates = [...datesArray].sort((a, b) => new Date(a) - new Date(b))
+    sortedDates.forEach(dateValue => {
       const html = template.innerHTML
         .replace(/VALUE/g, dateValue)
         .replace(/LABEL/g, this._formatDate(dateValue))
@@ -509,6 +511,18 @@ export default class extends Controller {
     this.rdatesBlockTarget.classList.remove('hidden')
   }
 
+  _sortDatesContainer(container, attrName) {
+    if (!container) return
+
+    const items = Array.from(container.children)
+    items.sort((a, b) => {
+      const valA = a.dataset[attrName] || ""
+      const valB = b.dataset[attrName] || ""
+      return new Date(valA) - new Date(valB)
+    })
+
+    items.forEach(el => container.appendChild(el))
+  }
   // ==========================================
   // HASH BUILDER & SUMMARY GENERATION
   // ==========================================
@@ -882,17 +896,6 @@ export default class extends Controller {
     containerTarget.insertAdjacentHTML('beforeend', content)
     inputTarget.value = ""
     this.updateHiddenHash()
-  }
-
-  _fillDatesSection(container, template, datesArray) {
-    if (!container || !template || !datesArray) return
-    container.innerHTML = ""
-    datesArray.forEach(dateValue => {
-      const content = template.innerHTML
-        .replace(/VALUE/g, dateValue)
-        .replace(/LABEL/g, this._formatDate(dateValue))
-      container.insertAdjacentHTML('beforeend', content)
-    })
   }
 
   _getDatesArray(container, dataKey) {

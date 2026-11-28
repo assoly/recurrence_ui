@@ -32,6 +32,7 @@ module RecurrenceUi
       time_zone: nil,
       week_start: nil,
       start_time: nil,
+      end_time: nil,
       duration: nil,
       # selected rule types for the UI, if not specified - all types will be shown
       enabled_rule_types: nil,
@@ -117,32 +118,61 @@ module RecurrenceUi
 
       :duration # дефолт
     end
-    # Есть ли настройка для отображения стартового времени и есть ли поле в базе.
+
+    # Есть ли настройка для отображения поля в форме и есть ли поле в базе
+    # Для полей: стартовое время и дата, временная зона, длительность, время и дата окончания.
+
     def show_start_date_time?
       return false unless @show_start_date_time
-      
-      # Проверяем, задано ли имя поля и отвечает ли за него рекорд
+
       start_time_field.present? && record.respond_to?(start_time_field)
     end
 
     def show_duration?
       return false unless @show_duration
-      
+
       duration_field.present? && record.respond_to?(duration_field)
     end
 
     def show_end_date_time?
       return false unless @show_end_date_time
+
       end_time_field.present? && record.respond_to?(end_time_field)
     end
 
-    # Показывать ли блок часового пояса
     def show_time_zone?
       return false unless @show_time_zone
-      
+
       time_zone_field.present? && record.respond_to?(time_zone_field)
     end
-    
+
+    # Проверяем новая запись или уже из базы, для новой записи
+    # Берём значение из настроек компонента, если передано или из зоны приложения
+    # Для существующей записи - проверяем есть ли поле в базе и заполнено ли и если нет
+    # берём значения из настроек компонента или приложения. Возвращаем зону в формате для селекта.
+    def selected_time_zone_name
+      raw_tz = if record.respond_to?(:new_record?) && record.new_record?
+        time_zone.presence || Time.zone&.name
+      else
+        record_tz = time_zone_field.present? && record.respond_to?(time_zone_field) ? record.public_send(time_zone_field).presence : nil
+        record_tz || time_zone.presence || Time.zone&.name
+      end
+
+      return nil if raw_tz.blank?
+      return raw_tz.name if raw_tz.respond_to?(:name)
+
+      zone = ActiveSupport::TimeZone[raw_tz] ||
+            ActiveSupport::TimeZone.all.find { |z| z.tzinfo.name == raw_tz.to_s || z.name == raw_tz.to_s }
+
+      zone&.name || raw_tz.to_s
+    end
+
+    def iana_time_zone_name(zone_value)
+      return nil if zone_value.blank?
+
+      zone = zone_value.is_a?(ActiveSupport::TimeZone) ? zone_value : ActiveSupport::TimeZone[zone_value.to_s]
+      zone&.tzinfo&.name || zone_value.to_s
+    end
     
     # --- Динамические хелперы для имён полей из модели ---
 

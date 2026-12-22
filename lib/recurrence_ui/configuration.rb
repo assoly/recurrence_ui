@@ -67,40 +67,55 @@ module RecurrenceUi
     end
 
     def resolved_locale(requested = nil)
-      # 1. Get the candidate locale
-      # Priority: requested -> I18n.locale -> @locale
-      candidate = requested&.to_s.presence ||
-                  (defined?(I18n) && I18n.locale&.to_s.presence) ||
-                  @locale&.to_s.presence
+      # Priority: requested -> I18n.locale -> @locale -> default.
+      # Each candidate is validated against the effective supported locales
+      # (@supported_locales when configured, otherwise SUPPORTED_LOCALES), so
+      # an unsupported I18n.locale falls through to the configured locale
+      # instead of silently forcing the default.
+      supported = effective_supported_locales
+      candidates = [
+        requested&.to_s.presence,
+        (defined?(I18n) && I18n.locale&.to_s.presence),
+        @locale&.to_s.presence
+      ].compact.uniq
 
-      # 2. Validate against supported locales
-      if SUPPORTED_LOCALES.include?(candidate)
-        candidate
-      else
-        # Log Unsupported Locale Warning: Log a warning in dev mode if an unsupported locale is received
-        log_unsupported_locale_warning(candidate) if candidate.present?
-        
-        DEFAULT_LOCALE
-      end
+      found = candidates.find { |candidate| supported.include?(candidate) }
+      return found if found
+
+      log_unsupported_locale_warning(candidates.join(", ")) if candidates.any?
+      supported.include?(DEFAULT_LOCALE) ? DEFAULT_LOCALE : (supported.first || DEFAULT_LOCALE)
+    end
+
+    def effective_supported_locales
+      configured = Array(@supported_locales).map(&:to_s).reject(&:blank?)
+      configured.presence || SUPPORTED_LOCALES
     end
 
     def resolved_time_zone(requested = nil)
-      # Приоритет: переданное значение -> Time.zone -> @time_zone
-      candidate = requested.presence ||
-                  (defined?(Time) && Time.respond_to?(:zone) && Time.zone&.name.presence) ||
-                  @time_zone.presence
+      # Priority: requested -> configured @time_zone -> Time.zone -> default.
+      # Invalid candidates are skipped instead of forcing the default.
+      candidates = [
+        requested,
+        @time_zone,
+        (defined?(Time) && Time.respond_to?(:zone) && Time.zone&.name.presence)
+      ]
 
-      normalize_time_zone(candidate) || DEFAULT_TIME_ZONE
+      candidates.each do |candidate|
+        normalized = normalize_time_zone(candidate)
+        return normalized if normalized.present?
+      end
+
+      DEFAULT_TIME_ZONE
     end
 
     def resolved_week_start(requested = nil)
-      # Priority: requested -> Date.beginning_of_week -> @week_start
+      # Priority: requested -> configured @week_start -> Date.beginning_of_week.
+      # (@week_start must come before Date.beginning_of_week: the latter always
+      # resolves to 0/1, which would otherwise shadow the config entirely.)
       rails_week_start = defined?(Date) && Date.respond_to?(:beginning_of_week) ? (Date.beginning_of_week == :monday ? 1 : 0) : nil
 
-      raw = requested.presence ||
-            rails_week_start ||
-            @week_start.presence
-  
+      raw = [requested, @week_start, rails_week_start].find { |value| !value.nil? && value != "" }
+
       normalized = normalize_week_start(raw)
       [0, 1].include?(normalized) ? normalized : DEFAULT_WEEK_START
     end
@@ -154,8 +169,11 @@ module RecurrenceUi
       passed.nil? ? @show_time_zone : !!passed
     end
     class << self
+      # Delegate to the canonical RecurrenceUi.configuration singleton so
+      # Configuration.configure and RecurrenceUi.configure don't configure
+      # two different instances.
       def configuration
-        @configuration ||= Configuration.new
+        RecurrenceUi.configuration
       end
 
       def configure
@@ -166,7 +184,7 @@ module RecurrenceUi
     # Logs a warning in development mode if an unsupported locale is received
     def log_unsupported_locale_warning(locale)
       if defined?(Rails) && Rails.respond_to?(:logger) && Rails.logger && Rails.env.development?
-        Rails.logger.warn("[RecurrenceUi] Locale '#{locale}' is not supported by the gem. Falling back to '#{DEFAULT_LOCALE}'. Supported locales: #{SUPPORTED_LOCALES.join(', ')}")
+        Rails.logger.warn("[RecurrenceUi] Locale '#{locale}' is not supported by the gem. Falling back to '#{DEFAULT_LOCALE}'. Supported locales: #{effective_supported_locales.join(', ')}")
       end
     end
     # Normalizes the week_start value to either 0 (Sunday) or 1 (Monday)
@@ -194,8 +212,7 @@ module RecurrenceUi
       end
 
       if matches.any?
-        preferred = matches.find { |tz| tz.name == "Tokyo" } || matches.first
-        return preferred.name
+        return matches.first.name
       end
 
       nil

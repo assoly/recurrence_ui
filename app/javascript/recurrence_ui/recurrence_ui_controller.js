@@ -117,6 +117,13 @@ export default class extends Controller {
   //Переключение длительности и окончания одного события
   // =========================================
 
+  // Keep clicks on inputs inside a <label> card from re-triggering the
+  // label (which would toggle the mode radio). Replaces inline onclick so
+  // strict Content-Security-Policy headers don't break the component.
+  stopPropagation(event) {
+    event.stopPropagation()
+  }
+
   // Переключение между режимом "Длительность" и "Точное окончание"
   toggleDurationEndMode(event) {
     const isEndMode = this.hasModeEndTarget && this.modeEndTarget.checked

@@ -15,6 +15,7 @@ module RecurrenceUi
                     :form_end_date, :form_end_time
 
       before_save :process_recurrence_time_attributes
+      validate :validate_recurrence_rules
     end
 
     class_methods do
@@ -35,7 +36,14 @@ module RecurrenceUi
           parsed = if raw_val.is_a?(Hash)
                      raw_val.with_indifferent_access
                    elsif raw_val.is_a?(String)
-                     JSON.parse(raw_val).with_indifferent_access rescue {}
+                     begin
+                       parsed_json = JSON.parse(raw_val)
+                       @recurrence_rules_parse_error = !parsed_json.is_a?(Hash)
+                     rescue JSON::ParserError
+                       @recurrence_rules_parse_error = true
+                       parsed_json = {}
+                     end
+                     parsed_json.is_a?(Hash) ? parsed_json.with_indifferent_access : {}.with_indifferent_access
                    else
                      {}
                    end
@@ -47,12 +55,26 @@ module RecurrenceUi
         define_method("#{field_name}=") do |value|
           parsed_value = case value
                          when String
-                           JSON.parse(value) rescue {}
+                           begin
+                             parsed = JSON.parse(value)
+                             @recurrence_rules_parse_error = !parsed.is_a?(Hash)
+                             parsed.is_a?(Hash) ? parsed : {}
+                           rescue JSON::ParserError
+                             @recurrence_rules_parse_error = true
+                             {}
+                           end
                          when Hash, ActionController::Parameters
+                           @recurrence_rules_parse_error = false
                            value.to_h
                          else
+                           @recurrence_rules_parse_error = value.present?
                            {}
                          end
+
+          unless parsed_value.is_a?(Hash)
+            @recurrence_rules_parse_error = true
+            parsed_value = {}
+          end
 
           safe_write_attribute(field_name, parsed_value.deep_stringify_keys)
         end
@@ -167,7 +189,7 @@ module RecurrenceUi
         if rule_hash['rule_type'] == 'IceCube::MonthlyRule' &&
            rule_hash.dig('validations', 'day_of_week').is_a?(Hash)
           
-          rule_hash['validations']['day_of_week'].transform_values! do |days|
+          rule_hash['validations']['day_of_week'] = rule_hash['validations']['day_of_week'].transform_values do |days|
             Array(days).map { |day| day.to_i == 0 ? 7 : day.to_i }
           end
         end
@@ -221,7 +243,13 @@ module RecurrenceUi
       schedule.recurrence_rules.first
     end
 
-    delegate :formatted_start_time, :formatted_end_time, :formatted_duration, :formatted_upcoming_occurrences, :to_s, to: :summary
+    delegate :formatted_start_time, :formatted_end_time, :formatted_duration, :formatted_upcoming_occurrences, to: :summary
+
+    # Human-readable recurrence summary. Deliberately NOT delegated as #to_s:
+    # overriding #to_s on the host model breaks interpolation, logging, etc.
+    def recurrence_summary(options = {})
+      summary(options).to_s
+    end
 
     private
 
@@ -259,11 +287,20 @@ module RecurrenceUi
     end
 
     def process_recurrence_time_attributes
+      duration_fields_submitted = [form_duration_days, form_duration_hours, form_duration_minutes].any?(&:present?)
+      form_submitted = form_start_date.present? || form_duration_mode.present? ||
+                       duration_fields_submitted || form_end_date.present?
+
+      # Not submitted through the recurrence form (API, console, other forms):
+      # leave stored start/end/duration untouched instead of overwriting them
+      # with defaults on every save.
+      return unless form_submitted
+
       tz = event_time_zone
 
-      if respond_to?(:form_start_date=) && form_start_date.present?
-        time_str = form_start_time.presence || '09:00'
-        parsed_start = tz.parse("#{form_start_date} #{time_str}")
+      if form_start_date.present?
+        time_str = form_start_time.presence || RecurrenceUi.config.resolved_start_time
+        parsed_start = parse_recurrence_time(tz, form_start_date, time_str)
         safe_write_attribute(self.class.recurrence_start_time_field, parsed_start) if parsed_start
       end
 
@@ -273,35 +310,167 @@ module RecurrenceUi
       dur_field = self.class.recurrence_duration_field
       end_field = self.class.recurrence_end_time_field
 
-      current_rules = recurrence_raw_rules.deep_dup
+      if form_duration_mode == 'end_at'
+        if form_end_date.present?
+          end_time_str = form_end_time.presence || RecurrenceUi.config.resolved_end_time
+          parsed_end = parse_recurrence_time(tz, form_end_date, end_time_str)
 
-      if form_duration_mode.present?
-        current_rules[:form_duration_mode] = form_duration_mode
-      end
-
-      if form_duration_mode == 'end_at' && form_end_date.present?
-        end_time_str = form_end_time.presence || DEFAULT_END_TIME
-        parsed_end = tz.parse("#{form_end_date} #{end_time_str}")
-
-        if parsed_end.present?
-          safe_write_attribute(end_field, parsed_end)
-          calculated_dur = (parsed_end - start_val).to_i
-          safe_write_attribute(dur_field, calculated_dur)
+          if parsed_end.present?
+            safe_write_attribute(end_field, parsed_end)
+            safe_write_attribute(dur_field, (parsed_end - start_val).to_i)
+          end
         end
-      else
+      elsif form_duration_mode == 'duration' || duration_fields_submitted
         days    = form_duration_days.to_i
         hours   = form_duration_hours.to_i
         minutes = form_duration_minutes.to_i
         total_seconds = (days * 1.day + hours * 1.hour + minutes * 1.minute).to_i
-        total_seconds = 1.hour if total_seconds <= 0
 
         safe_write_attribute(dur_field, total_seconds)
-
-        calculated_end = start_val + total_seconds.seconds
-        safe_write_attribute(end_field, calculated_end)
+        safe_write_attribute(end_field, start_val + total_seconds.seconds)
       end
 
-      public_send("#{self.class.recurrence_rules_field}=", current_rules)
+      if form_duration_mode.present?
+        current_rules = recurrence_raw_rules.deep_dup
+        current_rules[:form_duration_mode] = form_duration_mode
+        public_send("#{self.class.recurrence_rules_field}=", current_rules)
+      end
+    end
+
+    def parse_recurrence_time(time_zone, date, time)
+      # Parse the date strictly first: TimeZone#parse is lenient and would
+      # happily turn garbage like "not-a-date 09:00" into some time.
+      parsed_date = Date.parse(date.to_s)
+      time_zone.parse("#{parsed_date.iso8601} #{time}")
+    rescue ArgumentError, TypeError
+      nil
+    end
+
+    # Validates the stored rules payload and the recurrence form fields so
+    # malformed JSON / unparseable rules fail with errors on the record
+    # instead of being silently dropped (see #schedule, which only logs
+    # because it also runs for already-persisted data).
+    def validate_recurrence_rules
+      field = self.class.recurrence_rules_field
+      data = recurrence_rules_data_for_validation
+
+      if @recurrence_rules_parse_error || data == :invalid
+        errors.add(field, "is invalid")
+        return
+      end
+      if data.blank?
+        validate_recurrence_time_ranges(field)
+        return
+      end
+
+      unless data.is_a?(Hash)
+        errors.add(field, "is invalid")
+        return
+      end
+
+      data = data.with_indifferent_access
+      rules = data[:rrules] || (data[:rule_type] ? [data] : [])
+
+      unless rules.is_a?(Array)
+        errors.add(field, "is invalid")
+        return
+      end
+
+      rules.each do |rule_hash|
+        next if rule_hash.blank?
+
+        unless rule_hash.is_a?(Hash)
+          errors.add(field, "is invalid")
+          break
+        end
+
+        begin
+          normalized = rule_hash.deep_stringify_keys.deep_dup
+          if normalized['rule_type'] == 'IceCube::MonthlyRule' &&
+             normalized.dig('validations', 'day_of_week').is_a?(Hash)
+            normalized['validations']['day_of_week'] = normalized['validations']['day_of_week'].transform_values do |days|
+              Array(days).map { |day| day.to_i == 0 ? 7 : day.to_i }
+            end
+          end
+          IceCube::Rule.from_hash(normalized)
+        rescue StandardError
+          errors.add(field, "is invalid")
+          break
+        end
+      end
+
+      %i[exdates rdates].each do |key|
+        Array(data[key]).each do |value|
+          next if value.blank?
+
+          begin
+            Date.parse(value.to_s)
+          rescue ArgumentError, TypeError
+            errors.add(field, "is invalid")
+            break
+          end
+        end
+      end
+
+      validate_recurrence_time_ranges(field)
+    end
+
+    def recurrence_rules_data_for_validation
+      raw = safe_read_attribute(self.class.recurrence_rules_field)
+      return raw if raw.blank? || raw.is_a?(Hash)
+
+      if raw.is_a?(String)
+        begin
+          JSON.parse(raw)
+        rescue JSON::ParserError
+          :invalid
+        end
+      else
+        :invalid
+      end
+    end
+
+    def validate_recurrence_time_ranges(rules_field)
+      tz = event_time_zone
+
+      if form_start_date.present?
+        time_str = form_start_time.presence || RecurrenceUi.config.resolved_start_time
+        if parse_recurrence_time(tz, form_start_date, time_str).nil?
+          errors.add(self.class.recurrence_start_time_field || :form_start_date, "is invalid")
+        end
+      end
+
+      if form_duration_mode == 'end_at' && form_end_date.present?
+        end_time_str = form_end_time.presence || RecurrenceUi.config.resolved_end_time
+        parsed_end = parse_recurrence_time(tz, form_end_date, end_time_str)
+        if parsed_end.nil?
+          errors.add(self.class.recurrence_end_time_field || :form_end_date, "is invalid")
+        else
+          effective_start = if form_start_date.present?
+                              parse_recurrence_time(tz, form_start_date, form_start_time.presence || RecurrenceUi.config.resolved_start_time)
+                            else
+                              recurrence_start_time
+                            end
+          if effective_start.present? && parsed_end < effective_start
+            errors.add(self.class.recurrence_end_time_field || :form_end_date, "must be after the start time")
+          end
+        end
+      end
+
+      duration = current_duration_seconds
+      if duration.present? && duration.negative? && self.class.recurrence_duration_field.present?
+        errors.add(self.class.recurrence_duration_field, "must be greater than or equal to 0")
+      end
+
+      start_time = recurrence_start_time
+      end_time = recurrence_end_time
+      form_end_submitted = form_duration_mode == 'end_at' && form_end_date.present?
+      if start_time.present? && end_time.present? && end_time < start_time && !form_end_submitted &&
+         self.class.recurrence_end_time_field.present?
+        errors.add(self.class.recurrence_end_time_field, "must be after the start time")
+      end
+    rescue StandardError
+      errors.add(rules_field, "is invalid")
     end
 
     def resolve_zone_type(zone_type)

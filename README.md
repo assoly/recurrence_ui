@@ -22,9 +22,9 @@ Built on top of [ice_cube](https://github.com/ice-cube-ruby/ice_cube), it provid
 
 Recurrence UI depends on the following components:
 
-- **Ruby on Rails** >= 8.0
+- **Ruby on Rails** >= 7.1, < 9.0
 - **[ice_cube](https://github.com/ice-cube-ruby/ice_cube)** ~> 0.16
-- **[ViewComponent](https://viewcomponent.org/)** >= 2.0
+- **[ViewComponent](https://viewcomponent.org/)** ~> 3.0
 
 
 ## Installation and Configuration
@@ -357,7 +357,7 @@ To get started:
 3. Run the test suite:
 
    ```bash
-   bundle exec rake test
+   bundle exec rake app:test
    ```
 
 4. Create a branch, make your changes, and open a pull request.
@@ -366,14 +366,23 @@ Please make sure your changes are covered by tests where appropriate.
 
 ## Testing
 
-The test suite is currently under active development. Contributions are very welcome!
+Run the suite with:
 
-### Planned Test Suite
+```bash
+bundle install
+bundle exec rake app:test
+```
 
-- [ ] **Models & Concerns (`HasRecurrence`):** Test attribute mapping, JSON parsing, virtual form attributes, and `IceCube::Schedule` generation.
-- [ ] **Formatter Service:** Validate human-readable summaries, smart date/time deduplication, and month declensions.
-- [ ] **Internationalization (I18n):** Automated checks to ensure all locales share a consistent translation key structure.
-- [ ] **ViewComponents:** Test proper rendering and Stimulus data-attribute bindings.
+Note: plain `rake test` does not run the engine's tests; `app:test` is the correct task. The dummy app provides an `Event` model and migrations used by the tests.
+
+The suite covers:
+
+- **Models & Concerns (`HasRecurrence`):** attribute mapping, JSON parsing, virtual form attributes, validations, and `IceCube::Schedule` generation.
+- **Formatter Service:** human-readable summaries in all supported locales, smart date/time deduplication, and duration formatting.
+- **Configuration:** locale, time zone, week start, rule type, and UI flag resolution.
+- **ViewComponents:** the picker component's resolved options and helpers, plus an integration test that renders the component in a form and creates an event through it.
+- **Generators:** the views generator copying the component template and partials.
+- **Internationalization (I18n):** all locales share a consistent translation key structure (modulo plural forms and gendered ordinal subtrees) with consistent interpolations.
 ## FAQ
 ### 1. How can I display start time, end time, and upcoming occurrences in the user's time zone instead of the event's time zone?
 

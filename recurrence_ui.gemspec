@@ -13,13 +13,12 @@ Gem::Specification.new do |spec|
   # Minimum supported Ruby version
   spec.required_ruby_version = ">= 3.1.0"
 
-  # Metadata (removed duplicate homepage_uri since spec.homepage covers it)
+  # Metadata (removed duplicate homepage_uri since spec.homepage covers it;
+  # no changelog_uri until a CHANGELOG.md exists)
   spec.metadata["source_code_uri"] = spec.homepage
-  spec.metadata["changelog_uri"]   = "#{spec.homepage}/blob/main/CHANGELOG.md"
 
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
     Dir["{app,config,db,lib}/**/*", "MIT-LICENSE", "Rakefile", "README.md"]
-    Dir["{app/{assets,components,controllers,helpers,javascript,jobs,mailers,models,services,views},config,db,lib}/**/*", "MIT-LICENSE", "Rakefile", "README.md"]
   end
 
   spec.bindir        = "exe"
@@ -38,6 +37,7 @@ Gem::Specification.new do |spec|
   # ==========================================
   # Development and test dependencies (bounded)
   # ==========================================
-  spec.add_development_dependency "sqlite3",     "~> 1.6"
-  spec.add_development_dependency "rspec-rails", "~> 6.0"
+  # Unbounded above: the sqlite3 adapter version floor differs by Rails
+  # version (>= 1.6 for Rails 7.x, >= 2.1 for Rails 8.x); let Bundler pick.
+  spec.add_development_dependency "sqlite3", ">= 1.6"
 end

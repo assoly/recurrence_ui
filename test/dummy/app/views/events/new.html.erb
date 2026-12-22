@@ -1,0 +1,9 @@
+<h1>New event</h1>
+
+<%= form_with model: @event do |form| %>
+  <%= form.text_field :title %>
+
+  <%= render RecurrenceUi::RecurrencePickerComponent.new(form: form, record: @event) %>
+
+  <%= form.submit "Save" %>
+<% end %>

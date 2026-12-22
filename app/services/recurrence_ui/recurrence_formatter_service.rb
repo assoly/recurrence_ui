@@ -30,10 +30,12 @@ module RecurrenceUi
       end
 
       # 1. Configuration resolution
+      # Time zone priority: options -> event -> gem config.
       @locale     = resolve_locale(options[:locale])
-      # Приоритет таймзоны: из опций -> из модели @event -> из конфига
-      #@time_zone  = resolve_time_zone(options[:time_zone] || (@event.respond_to?(:event_time_zone) ? @event.event_time_zone : nil))
-      #@week_start = resolve_week_start(options[:week_start])
+      @time_zone  = resolve_time_zone(
+        options[:time_zone] || (@event&.respond_to?(:event_time_zone) ? @event.event_time_zone : nil)
+      )
+      @week_start = resolve_week_start(options[:week_start])
 
       raw_rrules = @schedule[:rrules]
       @rrules = if raw_rrules.is_a?(Array)
@@ -119,6 +121,8 @@ module RecurrenceUi
     # @return [String] Formatted duration string or "—" if event/time is absent.
 
     def formatted_duration
+      return "—" unless @event&.respond_to?(:current_duration_seconds)
+
       dur = @event.current_duration_seconds
       return "—" if dur.nil? || dur <= 0
       total_minutes = (dur / 60).to_i
@@ -300,7 +304,7 @@ module RecurrenceUi
     def resolve_zone_type(zone_type)
       case zone_type
       when :event
-        @event.event_time_zone
+        (@event&.respond_to?(:event_time_zone) ? @event.event_time_zone : nil) || Time.zone
       when :application, :app
         Time.zone
       else
@@ -321,7 +325,7 @@ module RecurrenceUi
     # @param passed_tz [String, ActiveSupport::TimeZone, nil] Explicitly requested time zone.
     # @return [ActiveSupport::TimeZone, String] Resolved time zone.
     def resolve_time_zone(passed_tz)
-      passed_tz || RecurrenceUi.config.resolved_time_zone
+      RecurrenceUi.config.resolved_time_zone(passed_tz)
     end
 
     # Resolves the starting day of the week, falling back to the gem configuration default.
@@ -329,8 +333,7 @@ module RecurrenceUi
     # @param passed_ws [Integer, String, nil] Explicitly requested week start index (0-6).
     # @return [Integer] Resolved week start day index.
     def resolve_week_start(passed_ws)
-      return passed_ws.to_i if passed_ws.present?
-      RecurrenceUi.config.resolved_week_start
+      RecurrenceUi.config.resolved_week_start(passed_ws)
     end
 
     # Inner class for formatting an individual rule (equivalent to _buildRuleSummaryText in JS)

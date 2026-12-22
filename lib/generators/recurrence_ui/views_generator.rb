@@ -11,8 +11,8 @@ module RecurrenceUi
       def copy_views
         # 1. Copy main component template to app/components/recurrence_ui/
         copy_file(
-          "app/components/recurrence_ui/picker_component.html.erb",
-          "app/components/recurrence_ui/picker_component.html.erb"
+          "app/components/recurrence_ui/recurrence_picker_component.html.erb",
+          "app/components/recurrence_ui/recurrence_picker_component.html.erb"
         )
 
         # 2. Copy all partials from app/views/recurrence_ui/ to app/views/recurrence_ui/

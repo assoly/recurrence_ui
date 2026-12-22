@@ -194,9 +194,18 @@ module RecurrenceUi
 
     def rules
       @rules ||= begin
-        raw = record.public_send(field_name)
-        parsed = raw.is_a?(String) ? (JSON.parse(raw) rescue {}) : raw
-        (parsed || {}).with_indifferent_access
+        raw = record.respond_to?(field_name) ? record.public_send(field_name) : nil
+        parsed = if raw.is_a?(String)
+                   begin
+                     JSON.parse(raw)
+                   rescue JSON::ParserError => e
+                     Rails.logger.warn("[RecurrenceUi] Ignoring malformed rules JSON: #{e.message}") if defined?(Rails) && Rails.logger
+                     {}
+                   end
+                 else
+                   raw
+                 end
+        (parsed.is_a?(Hash) ? parsed : {}).with_indifferent_access
       end
     end
 
@@ -204,8 +213,18 @@ module RecurrenceUi
       rules.to_json
     end
 
+    # The single rule the server-rendered (non-JS) initial state is based on:
+    # either a top-level rule hash or the first entry of an "rrules" list.
+    def current_rule
+      @current_rule ||= if rules[:rule_type].present?
+                          rules
+                        elsif rules[:rrules].is_a?(Array) && rules[:rrules].first.is_a?(Hash)
+                          rules[:rrules].first.with_indifferent_access
+                        end
+    end
+
     def current_rule_type
-      raw_type = rules[:rule_type].to_s.demodulize.underscore.gsub('_rule', '')
+      raw_type = current_rule&.dig(:rule_type).to_s.demodulize.underscore.gsub('_rule', '')
       return 'never' if raw_type.blank? || raw_type == 'never'
 
       if %w[monthly yearly].include?(raw_type)
@@ -216,8 +235,8 @@ module RecurrenceUi
       end
     end
 
-    def validations           = rules[:validations] || {}
-    def initial_interval      = rules[:interval] || 1
+    def validations           = current_rule&.dig(:validations) || rules[:validations] || {}
+    def initial_interval      = current_rule&.dig(:interval) || rules[:interval] || 1
     def selected_weekly_days  = (validations[:day] || []).map(&:to_i)
     def selected_monthly_days = (validations[:day_of_month] || []).map(&:to_i)
     def selected_nth_days     = validations[:day_of_week] || {}
@@ -257,10 +276,12 @@ module RecurrenceUi
       rule_hash = rules
       return "" if rule_hash.blank?
 
+      zone = record.respond_to?(:event_time_zone) ? record.event_time_zone : time_zone
+
       RecurrenceUi::RecurrenceFormatterService.new(
         rule_hash,
         locale: locale,
-        time_zone: event_time_zone,
+        time_zone: zone,
         week_start: week_start
       ).to_s
     end

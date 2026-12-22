@@ -1,7 +1,7 @@
 <%# app/views/recurrence_ui/_end_at.html.erb %>
 <% if rec_ui.show_end_date_time? %>
 
-<div class="rui-end-at-row" onclick="event.stopPropagation()">
+<div class="rui-end-at-row" data-action="click-><%= identifier %>#stopPropagation">
   <%= form.date_field :form_end_date, 
         value: form.object.end_time_in_zone(:event)&.to_date || Date.current, 
         disabled: (rec_ui.initial_form_duration_mode != :end_at && rec_ui.show_duration),

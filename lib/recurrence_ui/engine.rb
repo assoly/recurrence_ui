@@ -13,10 +13,14 @@ module RecurrenceUi
       end
     end
 
-    # Importmap
+    # Importmap (only when the host app uses importmap-rails)
     initializer "recurrence_ui.importmap", before: "importmap" do |app|
-      app.config.importmap.paths << root.join("config/importmap.rb")
-      app.config.importmap.cache_sweepers << root.join("app/javascript")
+      if app.config.respond_to?(:importmap) && app.config.importmap
+        app.config.importmap.paths << root.join("config/importmap.rb")
+        if app.config.importmap.respond_to?(:cache_sweepers)
+          app.config.importmap.cache_sweepers << root.join("app/javascript")
+        end
+      end
     end
 
     # I18n locales
@@ -26,9 +30,13 @@ module RecurrenceUi
       ]
     end
 
-    # ViewComponent / ActionView helpers
+    # ViewComponent / ActionView helpers: expose engine helpers to the HOST
+    # app's controllers. `::` is required — bare ApplicationController would
+    # resolve to RecurrenceUi::ApplicationController via lexical scope.
     config.to_prepare do
-      ApplicationController.helper(RecurrenceUi::Engine.helpers)
+      if defined?(::ApplicationController) && ::ApplicationController.respond_to?(:helper)
+        ::ApplicationController.helper(RecurrenceUi::Engine.helpers)
+      end
     end
   end
 end

@@ -29,7 +29,7 @@
                     data: { "#{identifier}_target": "modeDuration", action: "change->#{identifier}#toggleDurationEndMode" } %>
               <div class="rui-card-content">
                 <span class="rui-label"><%= t('recurrence_ui.labels.duration') %></span>
-                <div class="rui-subcontent-spacing" onclick="event.stopPropagation()">
+                <div class="rui-subcontent-spacing" data-action="click-><%= identifier %>#stopPropagation">
                   <%= render "recurrence_ui/duration", form: form, identifier: identifier, rec_ui: self %>
                 </div>
               </div>
@@ -43,7 +43,7 @@
                     data: { "#{identifier}_target": "modeEnd", action: "change->#{identifier}#toggleDurationEndMode" } %>
               <div class="rui-card-content">
                 <span class="rui-label"><%= t('recurrence_ui.labels.end_at') %></span>  
-                <div class="rui-subcontent-spacing" onclick="event.stopPropagation()">
+                <div class="rui-subcontent-spacing" data-action="click-><%= identifier %>#stopPropagation">
                   <%= render "recurrence_ui/end_at", form: form, identifier: identifier, rec_ui: self %>
                 </div>
               </div>
